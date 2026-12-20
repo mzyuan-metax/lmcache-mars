@@ -1,0 +1,98 @@
+# lmcache-mars
+
+## 概述
+
+LMCache 是面向 LLM 推理的 KV cache 管理层：通过跨 GPU / CPU / 磁盘多级存储缓存、
+卸载与复用 KV cache，降低 TTFT（Time To First Token）并提升长上下文与多轮场景的
+吞吐。它与 vLLM、SGLang 等推理引擎集成，提供前缀复用、KV 传输、压缩编解码与
+多进程缓存服务等能力。本仓库是 LMCache 在 Mars HTHPCC 平台上的源码移植。
+
+> 上游源：[LMCache/LMCache](https://github.com/LMCache/LMCache)（Apache-2.0）。
+> **Mars 版本**：`lmcache0.5.4-hpcc3.10.2.6` —— 本仓发布版本标识；
+> 其余版本线信息见 tags 与 [AGENTS.md](AGENTS.md)。
+
+## 特性
+
+**支持**：
+- 纯 Python 核心全量保留：v1 缓存引擎（`LMCacheEngine`/`LMCacheEngineBuilder`）、
+  多级存储后端（本地 CPU、文件系统、Redis 等）、前缀缓存与查找客户端、
+  缓存控制器、配置体系、观测（OpenTelemetry/Prometheus）
+- 原生 C++ 扩展（`lmcache_native` / `lmcache_redis` / `lmcache_fs`）：位图、TTL 锁、
+  模式匹配、fold、Redis/文件系统连接器——系统编译器直接构建
+- CUDA 扩展（`lmcache.cuda_ops`）经 cu-bridge 工具链构建：单层/多层 KV 传输内核
+  （分页/多种引擎 KV 布局）、flash 提取与回填（`load_and_reshape_flash` /
+  `reshape_and_cache_back_flash`）、融合 RoPE-K、算术编码（AC）编解码与 CDF 计算、
+  pinned 内存分配、异步批量拷贝、GPU PCI bus id、事件/完成记录器
+- 平台自动检测：目标栈 `torch.cuda` 可用即自动选择 cuda 后端（平台抽象层零改动）
+- vLLM / SGLang 集成层（`lmcache.integration.vllm` / `lmcache.integration.sglang`）
+- 纯 torch 回退算子（`lmcache.v1.platform.torch_ops`）：与原生路径数值一致
+  （上游自带的 native-vs-fallback 双实现设计，真卡位级对拍验证）
+
+**不支持 / 已知限制**：
+- 跨进程事件 IPC（`torch.cuda.Event.ipc_handle`）在目标平台不可用 →
+  多进程（mp）模式的跨进程事件同步路径不可用（上游 `hasattr` 守护，优雅降级）
+- D2H DMA 写入主机 pinned 内存后，主机侧 CPU 读取可能看到陈旧缓存数据
+  （设备侧读取正常；平台缓存一致性语义，详见 AGENTS.md）
+- FP8/FP4 等硬件不支持的量化计算路径不在能力范围（KV 数据搬运为 dtype 不可知的
+  字节级处理，不受影响；分布式 serde 的量化压缩路径未验证）
+- 可选后端未启用：nixl、GDS（cufile）、S3（awscrt）、BigTable 等依赖不适配/未安装；
+  `rust/raw_block`（需 Rust 工具链）与 K8s operator（Go）不随 wheel 构建
+- `torch.compile` 不可用（回退 eager，语义不变）
+
+**分支与版本特性**：
+
+| 分支 | 版本 | 特性要点 |
+|---|---|---|
+| `main` | 0.5.4 | 当前版本线（vLLM/SGLang 集成、多级存储、AC 编解码、平台抽象层） |
+| `0.5.4` | 0.5.4 | 与 main 同内容（版本分支） |
+
+## 编译
+
+前置条件：HTHPCC SDK 与 cu-bridge 编译链、目标栈 torch（Python 3.10–3.13）、
+`BUILD_WITH_CUDA=1` 触发 CUDA 扩展构建（完整环境与包装目录见 AGENTS.md）。
+
+```bash
+BUILD_WITH_CUDA=1 TORCH_CUDA_ARCH_LIST=8.0 \
+  python -m pip wheel . --no-build-isolation --no-deps -w dist
+```
+
+完整构建环境、依赖与实机注意事项见 [AGENTS.md](AGENTS.md)。
+
+## 验证
+
+```bash
+python -m pytest tests/v1/test_mem_kernels.py tests/v1/test_torch_ops.py \
+  tests/v1/test_fused_rerope.py tests/v1/lmcache_native/ \
+  tests/v1/platform/test_device_ops.py tests/v1/test_cuda_ops_parity.py \
+  tests/v1/test_config.py -q
+```
+
+测试条件：Mars GPU 真卡、目标栈 torch 基线、隔离 venv（不污染基线环境）；
+逐项测试数据见 [AGENTS.md](AGENTS.md) §6。
+
+## 运行
+
+```bash
+pip install --no-deps dist/lmcache-0.5.4+lmcache0.5.4.hpcc3.10.2.6-cp312-cp312-linux_x86_64.whl
+# 独立缓存服务
+lmcache_server --help
+# CLI 工具
+lmcache --help
+```
+
+- Demo 案例：`examples/` 目录（KV 复用、远程后端、disagg prefill 等示例脚本）；
+  vLLM 集成示例见 `lmcache/integration/vllm/` 与上游文档
+- 模型：与上游一致（引擎集成层，模型无关）；验证面为算子/引擎级而非端到端生成
+- 算子性能：KV 传输/编解码内核真卡功能验证通过；性能基线非本仓验证范围
+
+## Release 情况
+
+各版本以 tag 发布，预编译 wheel 见附件；见 [Releases](../../releases) 页。
+许可与引用：见 [LICENSE](LICENSE)（Apache-2.0）；若对您的研究有帮助，
+请引用原始工作（上游 README 含 bibtex）。
+
+## Disclaimer / 免责声明
+
+本仓库代码基于上游开源项目适配修改，仅供研究测试使用。运行产生的任何系统异常、GPU 硬件损坏、数据丢失等风险，均由使用者自行承担，仓库维护者不承担相关责任。使用即表示同意本声明。联系邮箱：labelnet@foxmail.com。
+
+The code in this repository is adapted from upstream open-source projects for research and testing only. Users shall bear all risks including system exceptions, GPU hardware damage, data loss, etc. The maintainers are not liable for any damages. By using this code, you agree to this disclaimer. Contact: labelnet@foxmail.com.
