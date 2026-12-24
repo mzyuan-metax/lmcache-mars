@@ -1,0 +1,53 @@
+# lmcache-mars 运行依赖（已验证版本，单一事实源）
+# 口径：
+# - 离线真机安装：pip install --no-index --no-deps（wheelhouse 预置），
+#   安装脚本见 mars/scripts/install_deps.sh
+# - Mars 生态包版本标识含 SDK 版本（mars/ 允许，见 mars-hpcc-github §6A.5/§5.2 例外③）
+# - torch/triton/lmcache 为本仓构建/基线产物；其余为上游 requirements/common.txt
+#   的已验证子集（不含可选后端：nixl/awscrt/cufile-python/google-cloud-bigtable 等）
+
+# ---- Mars 生态（本仓构建/基线） ----
+# lmcache 本体不列于此（即本仓 wheel 产物，单独安装）：
+#   pip install --no-index --no-deps dist/lmcache-0.5.4+lmcache0.5.4.hpcc3.10.2.6-cp312-cp312-linux_x86_64.whl
+torch==2.13.1+torch2.13.1.hpcc3.10.2.6
+triton==3.6.0+mars3.10.2.6
+
+# ---- 计算/数值 ----
+numpy==2.2.6
+numba==0.68.1
+llvmlite==0.50.0
+
+# ---- 服务/网络 ----
+fastapi==0.168.3
+uvicorn==0.58.0
+pydantic==2.14.4
+pyzmq==27.3.0
+redis==8.2.1
+aiofiles==25.1.0
+aiohttp==3.14.5
+httpx==0.29.0
+msgspec==0.23.0
+
+# ---- 序列化/工具 ----
+blake3==1.0.12
+safetensors==0.8.0
+cryptography==51.0.1
+pyyaml==6.0.5
+psutil==7.2.2
+py-cpuinfo==9.0.0
+nvtx==0.2.17
+setuptools==84.2.1
+
+# ---- 观测 ----
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp==1.46.2
+opentelemetry-exporter-prometheus==0.67b2
+prometheus_client==0.27.0
+
+# ---- CLI bench 可选面（tokenizer 路径；离线环境配合 HF_*_OFFLINE 守护） ----
+huggingface_hub==2.8.0
+transformers==5.27.1
+
+# ---- 测试 ----
+pytest==9.2.0
