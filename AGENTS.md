@@ -9,7 +9,7 @@
   （上游 tag `v0.5.4`，2026-08；wheel 版本由 `SETUPTOOLS_SCM_PRETEND_VERSION` 承载）。
 - **Mars 版本**：`lmcache0.5.4-hpcc3.10.2.6`（wheel 文件名中 PEP 440 规范化为
   `+lmcache0.5.4.hpcc3.10.2.6`，pip 显示回连字符形态，二者同义）。
-- **目标栈**：Mars HTHPCC（hpcc），GPU 架构 htcore1000（X201）/htcore1500（X203）；
+- **目标栈**：Mars HTHPCC（hpcc），GPU 架构 htcore1000/htcore1500（Mars GPU）；
   torch 基线 2.13.1（H2D 修复版）、triton 3.6、Python 3.12。
 - **迁移概要**：上游为中立 Python 源码 + 标准 CUDA/C++ 扩展，**无命名空间迁移需求**。
   Python 面零改动直接对齐；C++/CUDA 面经 cu-bridge（nvcc→cucc→htcc）构建；
@@ -132,7 +132,7 @@ BUILD_WITH_CUDA=1 TORCH_CUDA_ARCH_LIST=8.0 \
 
 ## 6. 验证状态（真卡已完成）
 
-**上游测试套件（Mars GPU 真卡，隔离 venv，2×Mars X201 之一）**：
+**上游测试套件（Mars GPU 真卡，隔离 venv；2026-12-24 功能测试闭环全量）**：
 
 | 套件 | 结果 |
 |---|---|
@@ -140,7 +140,30 @@ BUILD_WITH_CUDA=1 TORCH_CUDA_ARCH_LIST=8.0 \
 | `tests/v1/test_mem_kernels.py`（native 数值 oracle：提取/回填、单层/多层传输全格式、memcpy_async） | **56 passed** |
 | `tests/v1/test_fused_rerope.py` | **2 passed** |
 | `tests/v1/test_torch_ops.py`（torch_ops vs cuda_ops 场景对拍） | **96 passed** |
-| 合计 | **668 passed, 0 failed** |
+| `tests/v1/test_mp_mem_kernels.py`（mp 块 KV 传输，守护适配 #2 行为确认） | **64 passed** |
+| cache engine core（`test_cache_engine/connector/manager/gpu_connector/connector_discovery/ec_connector`） | **153 passed, 4 skipped** |
+| `tests/cli/`（CLI 全子面；air-gapped 离线守护后） | **631 passed**（一次退出时段错误未复现，KNOWN-ISSUES mars/docs #9） |
+| `tests/v1/cache_controller/` + `lookup_client/` | **228 passed, 9 skipped** |
+| storage local 后端族（local_cpu/local_disk/fs_connector/fs_native/path_sharder/audit/batched_message_sender） | **113 passed** |
+| 根测试（serde/utils/banner/observability/usage_telemetry） | **176 passed, 1 xpassed** |
+| 上游套件合计 | **2033 passed, 15 skipped, 1 xpassed, 0 failed** |
+
+**结构化套件（`mars/tests/`，batch2 + 修复复跑 + 补充批次，全 EXIT=0）**：平台后端 6 /
+KV 引擎 e2e 3 / 守护适配 5 / CLI 面 6 / 服务 API 2（socket 协议 HEALTH/PUT/GET/EXIST
+位级往返 + controller HTTP openapi 面）；补充批次 valkey connector 66 /
+internal_api_server 104 / mp_coordinator 310——结果见 `mars/reports/` 与
+`mars/docs/PORT-HISTORY.md`「功能测试闭环」。
+
+**测试覆盖明细（五类中涉及三类）**：
+
+| 类别 | 覆盖率 | 清单 |
+|---|---|---|
+| 函数 API | 27/36 = 75%（四态：支持 27 / 不支持 9 / 初判不支持 4 待深挖） | `mars/reports/api-coverage.md`、明细 `mars/docs/api-support-list.md` |
+| CLI | 15/15 = 100%（初判不支持 1：真实服务端到端面） | `mars/reports/cli-coverage.md`、明细 `mars/docs/cli-surface-list.md` |
+| 服务 API | 11/12 = 92%（初判不支持 2） | `mars/reports/service-api-coverage.md`、明细 `mars/docs/service-api-list.md` |
+
+复现入口：`bash mars/tests/run_all.sh`（GPU 排队口径见
+`mars/docs/test-usage.md`）；测试方法/脚本用法见 `mars/docs/test-usage.md`。
 
 **自研探针对拍（cuda_ops native vs torch_ops 纯 torch 参考，位级/容差）**：
 
