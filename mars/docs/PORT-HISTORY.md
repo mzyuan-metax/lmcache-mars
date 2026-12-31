@@ -38,3 +38,9 @@
 | ③ 项目规范技能 | `mars-hpcc-github` | 建议：测试报告四态落地中「初判不支持」的依赖缺失类（ModuleNotFoundError 实证）可直接定性、无需待深挖的判据细化（只记录，走审批闸） | 2026-12-24 |
 
 技能更新稿：`/home/yuanmingzhuo/dsh-space/lmcache-mars-work/skill-update-SKILL.md`。
+
+## 审计记录
+
+| 日期 | 场景 | 对象 | 结论 | 命中/误报定性 | 处理 |
+|---|---|---|---|---|---|
+| 2026-12-31 | 全树红线（audit.sh，README 双语规范化推送前） | lmcache-mars main 工作树 | 检查 1/2/4/5/6 PASS；检查 3 命中 20 条 | 全部误报：上游源码 `password=` 参数传递/占位值（Redis/Valkey/RESP 连接器形参、`password=""`/`"cfg-pass"`/`YOUR_REDIS_PASSWORD` 占位、operator 文档 `--docker-password=<password>`），非真实凭据；均为上游原样代码、非本仓改动面 | 定性放行，不修改上游代码（硬边界：不碰代码/构建系统） |
